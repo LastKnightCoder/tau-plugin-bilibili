@@ -1,5 +1,5 @@
 /** Bilibili Web 接口：视频信息、清晰度、播放地址与扫码登录。网络请求一律经插件 fetch。 */
-import type { VideoCaptions } from "@tau/plugins";
+import type { VideoCaptions, VideoList, VideoListItem } from "@tau/plugins";
 
 export interface Credentials {
   SESSDATA?: string;
@@ -19,6 +19,7 @@ export interface VideoInfo {
   title: string;
   cover: string;
   acceptQuality: number[];
+  list?: VideoList;
 }
 
 export interface PlayUrl {
@@ -140,12 +141,185 @@ async function resolveVideoPage(
   throw new Error("无法从链接中找到 Bilibili 视频，请粘贴视频页链接或 b23.tv 短链");
 }
 
+interface ViewPage {
+  cid: number;
+  page: number;
+  part: string;
+  duration?: number;
+}
+
+interface SeasonEpisode {
+  bvid: string;
+  title: string;
+  arc?: { pic?: string; duration?: number };
+  pages?: ViewPage[];
+}
+
 interface ViewData {
   bvid: string;
   cid: number;
   title: string;
   pic: string;
-  pages: { cid: number; page: number; part: string }[];
+  pages: ViewPage[];
+  ugc_season?: { title: string; sections?: { episodes?: SeasonEpisode[] }[] };
+}
+
+interface SpaceArchive {
+  bvid: string;
+  title: string;
+  pic?: string;
+  duration?: number;
+}
+
+/** 宿主列表上限，取满即停止翻页。 */
+const LIST_LIMIT = 500;
+const PAGE_SIZE = 30;
+
+const videoUrl = (bvid: string, page = 1) => `${WEB}/video/${bvid}${page > 1 ? `?p=${page}` : ""}`;
+
+function limited(list: VideoList): VideoList {
+  const items = list.items.slice(0, LIST_LIMIT);
+  const current =
+    list.current !== undefined && list.current < items.length ? list.current : undefined;
+  return { ...list, items, current };
+}
+
+/** 合集里的多 P 视频按分 P 展开，标题沿用单个解析的「视频名 - 分 P 名」。 */
+function seasonList(view: ViewData, page: number): VideoList | undefined {
+  const season = view.ugc_season;
+  const episodes = season?.sections?.flatMap(section => section.episodes ?? []) ?? [];
+  if (!season || !episodes.length) return undefined;
+  const items: VideoListItem[] = [];
+  let current: number | undefined;
+  for (const episode of episodes) {
+    const pages = episode.pages ?? [];
+    if (pages.length > 1) {
+      for (const part of pages) {
+        if (episode.bvid === view.bvid && part.page === page) current = items.length;
+        items.push({
+          title: part.part ? `${episode.title} - ${part.part}` : episode.title,
+          cover: episode.arc?.pic,
+          duration: part.duration,
+          url: videoUrl(episode.bvid, part.page),
+        });
+      }
+    } else {
+      if (episode.bvid === view.bvid) current = items.length;
+      items.push({
+        title: episode.title,
+        cover: episode.arc?.pic,
+        duration: episode.arc?.duration,
+        url: videoUrl(episode.bvid),
+      });
+    }
+  }
+  return limited({ title: season.title, label: "合集", items, current });
+}
+
+function pagesList(view: ViewData, page: number): VideoList | undefined {
+  if (view.pages.length < 2) return undefined;
+  return limited({
+    title: view.title,
+    label: "分 P",
+    items: view.pages.map(part => ({
+      title: part.part || `P${part.page}`,
+      cover: view.pic,
+      duration: part.duration,
+      url: videoUrl(view.bvid, part.page),
+    })),
+    current: Math.max(
+      0,
+      view.pages.findIndex(part => part.page === page)
+    ),
+  });
+}
+
+/** 个人空间的合集 / 系列页：space.bilibili.com/<mid>/lists/<sid>?type=season|series 及旧版 channel 地址。 */
+export function parseSpaceListUrl(
+  url: string
+): { mid: string; id: string; kind: "season" | "series" } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.hostname !== "space.bilibili.com") return null;
+  const lists = parsed.pathname.match(/^\/(\d+)\/lists\/(\d+)/);
+  if (lists)
+    return {
+      mid: lists[1],
+      id: lists[2],
+      kind: parsed.searchParams.get("type") === "series" ? "series" : "season",
+    };
+  const channel = parsed.pathname.match(/^\/(\d+)\/channel\/(collectiondetail|seriesdetail)/);
+  const sid = parsed.searchParams.get("sid");
+  if (channel && sid)
+    return {
+      mid: channel[1],
+      id: sid,
+      kind: channel[2] === "seriesdetail" ? "series" : "season",
+    };
+  return null;
+}
+
+async function getSpaceList(
+  fetcher: Fetch,
+  target: { mid: string; id: string; kind: "season" | "series" },
+  credentials?: Credentials,
+  signal?: AbortSignal
+): Promise<VideoList> {
+  const archives: SpaceArchive[] = [];
+  let title = "";
+  for (let page = 1; archives.length < LIST_LIMIT; page++) {
+    if (target.kind === "season") {
+      const data = await getJson<{
+        archives?: SpaceArchive[];
+        meta?: { name?: string };
+        page?: { total?: number };
+      }>(
+        fetcher,
+        `${API}/x/polymer/web-space/seasons_archives_list?mid=${target.mid}&season_id=${target.id}&page_num=${page}&page_size=${PAGE_SIZE}`,
+        credentials,
+        signal
+      );
+      title ||= data.meta?.name ?? "";
+      archives.push(...(data.archives ?? []));
+      if (!data.archives?.length || archives.length >= (data.page?.total ?? 0)) break;
+    } else {
+      const data = await getJson<{
+        archives?: SpaceArchive[];
+        page?: { total?: number };
+      }>(
+        fetcher,
+        `${API}/x/series/archives?mid=${target.mid}&series_id=${target.id}&pn=${page}&ps=${PAGE_SIZE}`,
+        credentials,
+        signal
+      );
+      archives.push(...(data.archives ?? []));
+      if (!data.archives?.length || archives.length >= (data.page?.total ?? 0)) break;
+    }
+  }
+  if (target.kind === "series") {
+    const meta = await getJson<{ meta?: { name?: string } }>(
+      fetcher,
+      `${API}/x/series/series?series_id=${target.id}`,
+      credentials,
+      signal
+    ).catch(() => null);
+    title = meta?.meta?.name ?? "";
+  }
+  if (!archives.length) throw new Error("这个列表里没有可添加的视频");
+  return limited({
+    title: title || "Bilibili 视频列表",
+    label: target.kind === "series" ? "系列" : "合集",
+    items: archives.map(archive => ({
+      title: archive.title,
+      cover: archive.pic,
+      duration: archive.duration,
+      url: videoUrl(archive.bvid),
+    })),
+  });
 }
 
 interface PlayData {
@@ -165,6 +339,13 @@ export async function getVideoInfo(
   credentials?: Credentials,
   signal?: AbortSignal
 ): Promise<VideoInfo> {
+  // 合集 / 系列页没有「当前视频」：取第一项作为单个视频，列表不带 current
+  const space = parseSpaceListUrl(url);
+  if (space) {
+    const list = await getSpaceList(fetcher, space, credentials, signal);
+    const first = await getVideoInfo(fetcher, list.items[0].url, credentials, signal);
+    return { ...first, list };
+  }
   const parsed = parseVideoUrl(await resolveVideoPage(fetcher, url, credentials, signal));
   if (!parsed) throw new Error("无法解析 Bilibili 视频链接");
   const view = await getJson<ViewData>(
@@ -187,6 +368,7 @@ export async function getVideoInfo(
     title: part && parsed.page > 1 && part.part ? `${view.title} - ${part.part}` : view.title,
     cover: view.pic,
     acceptQuality: quality.accept_quality ?? [],
+    list: seasonList(view, parsed.page) ?? pagesList(view, parsed.page),
   };
 }
 

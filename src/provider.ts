@@ -76,6 +76,7 @@ export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoI
         cover: info.cover,
         variants,
         defaultVariant: qualities.indexOf(defaultQuality(qualities, config)),
+        ...(info.list ? { list: info.list } : {}),
       };
     },
     cacheKey(ref) {

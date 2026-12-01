@@ -176,3 +176,90 @@ it("没有字幕或只有空字幕时返回 null，读取失败保留错误", as
     createBilibiliInstance({}, fetcher).getCaptions!({ bvid: "BV1", cid: "1" }, signal())
   ).rejects.toThrow("HTTP 403");
 });
+
+const playData = {
+  accept_quality: [64],
+  dash: {
+    video: [{ id: 64, baseUrl: "https://cdn.test/v" }],
+    audio: [{ id: 1, baseUrl: "a" }],
+  },
+};
+
+it("合集里的多 P 视频按分 P 展开，粘贴的那一 P 标为当前项", async () => {
+  const seasonView = {
+    ...view,
+    ugc_season: {
+      title: "学习方法合集",
+      sections: [
+        {
+          episodes: [
+            {
+              bvid: "BV1aa",
+              title: "导言",
+              arc: { pic: "c0", duration: 60 },
+              pages: [],
+            },
+            {
+              bvid: view.bvid,
+              title: view.title,
+              arc: { pic: view.pic },
+              pages: view.pages,
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const url = String(input);
+    return json(url.includes("/x/web-interface/view") ? seasonView : playData);
+  });
+  const result = await createBilibiliInstance({}, fetcher).resolve(
+    "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+    signal()
+  );
+  expect(result.list?.title).toBe("学习方法合集");
+  expect(result.list?.items.map(item => item.url)).toEqual([
+    "https://www.bilibili.com/video/BV1aa",
+    "https://www.bilibili.com/video/BV1xx411c7mD",
+    "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+  ]);
+  expect(result.list?.items[2].title).toBe("费曼学习法 - 第二讲");
+  expect(result.list?.current).toBe(2);
+});
+
+it("合集页链接翻页取全，第一项作为单个视频且不标当前项", async () => {
+  const archive = (n: number) => ({
+    bvid: `BV${n}`,
+    title: `第 ${n} 集`,
+    pic: "c",
+    duration: 10,
+  });
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("seasons_archives_list")) {
+      const page = Number(url.searchParams.get("page_num"));
+      const archives =
+        page === 1 ? Array.from({ length: 30 }, (_, i) => archive(i + 1)) : [archive(31)];
+      return json({
+        archives,
+        meta: { name: "整套课程" },
+        page: { total: 31 },
+      });
+    }
+    if (url.pathname.endsWith("/view"))
+      return json({
+        ...view,
+        bvid: url.searchParams.get("bvid"),
+        pages: [view.pages[0]],
+      });
+    return json(playData);
+  });
+  const result = await createBilibiliInstance({}, fetcher).resolve(
+    "https://space.bilibili.com/42/lists/7?type=season",
+    signal()
+  );
+  expect(result.list?.items).toHaveLength(31);
+  expect(result.list?.current).toBeUndefined();
+  expect(result.variants[0].ref.bvid).toBe("BV1");
+});

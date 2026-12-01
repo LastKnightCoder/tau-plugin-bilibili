@@ -15,7 +15,7 @@
       "keywords": ["Bilibili", "video"]
     }
   },
-  "version": "0.2.8",
+  "version": "0.2.9",
   "targets": {
     "desktop": {
       "minAppVersion": "0.68.0"
