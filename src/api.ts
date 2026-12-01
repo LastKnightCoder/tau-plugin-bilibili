@@ -283,7 +283,8 @@ async function getSpaceList(
         credentials,
         signal
       );
-      title ||= data.meta?.name ?? "";
+      // 合集页接口的名称带「合集·」前缀，视频页里的同一合集没有；界面已用 label 标明种类
+      title ||= (data.meta?.name ?? "").replace(/^合集[·・]\s*/, "");
       archives.push(...(data.archives ?? []));
       if (!data.archives?.length || archives.length >= (data.page?.total ?? 0)) break;
     } else {

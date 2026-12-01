@@ -243,7 +243,7 @@ it("合集页链接翻页取全，第一项作为单个视频且不标当前项"
         page === 1 ? Array.from({ length: 30 }, (_, i) => archive(i + 1)) : [archive(31)];
       return json({
         archives,
-        meta: { name: "整套课程" },
+        meta: { name: "合集·整套课程" },
         page: { total: 31 },
       });
     }
@@ -259,6 +259,7 @@ it("合集页链接翻页取全，第一项作为单个视频且不标当前项"
     "https://space.bilibili.com/42/lists/7?type=season",
     signal()
   );
+  expect(result.list?.title).toBe("整套课程");
   expect(result.list?.items).toHaveLength(31);
   expect(result.list?.current).toBeUndefined();
   expect(result.variants[0].ref.bvid).toBe("BV1");
