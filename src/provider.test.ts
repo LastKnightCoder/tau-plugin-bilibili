@@ -264,3 +264,122 @@ it("合集页链接翻页取全，第一项作为单个视频且不标当前项"
   expect(result.list?.current).toBeUndefined();
   expect(result.variants[0].ref.bvid).toBe("BV1");
 });
+
+it.each(["season", "series"])("%s 页缺少总数时继续翻页，并展开稿件的全部分 P", async kind => {
+  const requested: number[] = [];
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("seasons_archives_list") || url.pathname.endsWith("/archives")) {
+      const page = Number(url.searchParams.get("page_num") ?? url.searchParams.get("pn"));
+      requested.push(page);
+      return json({
+        meta: { name: "合集·课程" },
+        archives: (page === 1 ? Array.from({ length: 30 }, (_, i) => i + 1) : [31]).map(index => ({
+          bvid: `BV${index}`,
+          title: `第 ${index} 集`,
+        })),
+      });
+    }
+    if (url.pathname.endsWith("/series")) return json({ meta: { name: "课程" } });
+    if (url.pathname.endsWith("/view")) {
+      const bvid = url.searchParams.get("bvid");
+      return json({ ...view, bvid, pages: bvid === "BV1" ? view.pages : [view.pages[0]] });
+    }
+    if (url.pathname.endsWith("/playurl")) return json(playData);
+    throw new Error(`unexpected ${url}`);
+  });
+  const result = await createBilibiliInstance({}, fetcher).resolve(
+    `https://space.bilibili.com/42/lists/7?type=${kind}`,
+    signal()
+  );
+  expect(requested).toEqual([1, 2]);
+  expect(result.list?.items.map(item => item.url)).toEqual([
+    "https://www.bilibili.com/video/BV1",
+    "https://www.bilibili.com/video/BV1?p=2",
+    ...Array.from({ length: 30 }, (_, i) => `https://www.bilibili.com/video/BV${i + 2}`),
+  ]);
+  expect(result.list?.items[1].title).toBe("第 1 集 - 第二讲");
+  expect(result.list?.current).toBeUndefined();
+  expect(result.variants[result.defaultVariant ?? 0].ref.cid).toBe("100");
+});
+
+it("展开分 P 达到列表上限后停止请求后续稿件", async () => {
+  const pages = Array.from({ length: 501 }, (_, index) => ({
+    cid: index + 1,
+    page: index + 1,
+    part: `P${index + 1}`,
+  }));
+  const viewed: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("seasons_archives_list"))
+      return json({
+        archives: [
+          { bvid: "BV1", title: "课程" },
+          { bvid: "BV2", title: "后续" },
+        ],
+        page: { total: 2 },
+      });
+    if (url.pathname.endsWith("/view")) {
+      viewed.push(url.searchParams.get("bvid") ?? "");
+      return json({ ...view, bvid: "BV1", cid: 1, pages });
+    }
+    if (url.pathname.endsWith("/playurl")) return json(playData);
+    throw new Error(`unexpected ${url}`);
+  });
+  const result = await createBilibiliInstance({}, fetcher).resolve(
+    "https://space.bilibili.com/42/lists/7",
+    signal()
+  );
+  expect(viewed).toEqual(["BV1"]);
+  expect(result.list?.items.map(item => item.url)).toEqual(
+    Array.from(
+      { length: 500 },
+      (_, index) => `https://www.bilibili.com/video/BV1${index ? `?p=${index + 1}` : ""}`
+    )
+  );
+  expect(result.list?.current).toBeUndefined();
+});
+
+it.each(["pages", "season"])(
+  "%s 当前视频超出截断范围时保留单个解析，不伪装成列表页",
+  async kind => {
+    const pages = Array.from({ length: 501 }, (_, index) => ({
+      cid: index + 1,
+      page: index + 1,
+      part: `P${index + 1}`,
+    }));
+    const data =
+      kind === "pages"
+        ? { ...view, pages }
+        : {
+            ...view,
+            bvid: "BV501",
+            pages: [view.pages[0]],
+            ugc_season: {
+              title: "课程",
+              sections: [
+                {
+                  episodes: Array.from({ length: 501 }, (_, i) => ({
+                    bvid: `BV${i + 1}`,
+                    title: `第 ${i + 1} 集`,
+                  })),
+                },
+              ],
+            },
+          };
+    const fetcher = vi.fn<typeof fetch>(async input =>
+      json(String(input).includes("/view?") ? data : playData)
+    );
+    const url =
+      kind === "pages"
+        ? `https://www.bilibili.com/video/${view.bvid}?p=501`
+        : "https://www.bilibili.com/video/BV501";
+    const result = await createBilibiliInstance({}, fetcher).resolve(url, signal());
+    expect(result.list).toBeUndefined();
+    expect(result.variants[result.defaultVariant ?? 0].ref).toMatchObject({
+      bvid: data.bvid,
+      cid: kind === "pages" ? "501" : "100",
+    });
+  }
+);
