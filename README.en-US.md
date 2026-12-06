@@ -1,5 +1,7 @@
 # Bilibili
 
+Requires Tau desktop 0.75.0 or later.
+
 Add courses and lectures from Bilibili to Tau so you can take notes while watching. Videos are cached locally for offline playback; when subtitles are available, you can read along and clip lines straight into your notes.
 
 ## Get Started in 3 Steps
