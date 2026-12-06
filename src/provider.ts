@@ -1,4 +1,4 @@
-import type { JsonValue, VideoInstance, VideoRef, VideoVariant } from "@tau/plugins";
+import type { JsonValue, SelectedVideoItem, VideoInstance, VideoRef } from "@tau/plugins";
 import {
   QUALITY_LABELS,
   STREAM_HEADERS,
@@ -8,10 +8,25 @@ import {
   isBilibiliUrl,
   type Credentials,
   type Fetch,
+  type VideoList,
 } from "./api";
 
 export interface BilibiliConfig extends Credentials {
   user?: { name: string; avatar: string; vipStatus: number };
+}
+
+export interface BilibiliVariant {
+  label: string;
+  hint?: string;
+  ref: VideoRef;
+}
+
+export interface BilibiliResolved {
+  title: string;
+  cover?: string;
+  variants: readonly BilibiliVariant[];
+  defaultVariant: number;
+  list?: VideoList;
 }
 
 /** 历史数据未记录清晰度时按 1080P 处理。 */
@@ -58,25 +73,42 @@ function defaultQuality(qualities: number[], config: BilibiliConfig): number {
 const qualityHint = (quality: number) =>
   quality >= 100 ? "大会员" : quality >= 74 ? "需登录" : undefined;
 
+export async function resolveBilibiliVideo(
+  url: string,
+  config: BilibiliConfig,
+  fetcher: Fetch,
+  signal: AbortSignal
+): Promise<BilibiliResolved> {
+  const info = await getVideoInfo(fetcher, url, config, signal);
+  const qualities = [...new Set(info.acceptQuality)].sort((a, b) => b - a);
+  if (!qualities.length) throw new Error("未找到可用的清晰度");
+  const variants: BilibiliVariant[] = qualities.map(quality => ({
+    label: QUALITY_LABELS[quality] ?? `清晰度 ${quality}`,
+    hint: qualityHint(quality),
+    ref: { bvid: info.bvid, cid: info.cid, quality },
+  }));
+  const defaultIndex = Math.max(0, qualities.indexOf(defaultQuality(qualities, config)));
+  return {
+    title: info.title,
+    ...(info.cover ? { cover: info.cover } : {}),
+    variants,
+    defaultVariant: defaultIndex,
+    ...(info.list ? { list: info.list } : {}),
+  };
+}
+
 export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoInstance {
   const config = readConfig(value);
   return {
     matches: isBilibiliUrl,
-    async resolve(url, signal) {
-      const info = await getVideoInfo(fetcher, url, config, signal);
-      const qualities = [...new Set(info.acceptQuality)].sort((a, b) => b - a);
-      if (!qualities.length) throw new Error("未找到可用的清晰度");
-      const variants: VideoVariant[] = qualities.map(quality => ({
-        label: QUALITY_LABELS[quality] ?? `清晰度 ${quality}`,
-        hint: qualityHint(quality),
-        ref: { bvid: info.bvid, cid: info.cid, quality },
-      }));
+    async resolveUrl(url, signal): Promise<SelectedVideoItem> {
+      const resolved = await resolveBilibiliVideo(url, config, fetcher, signal);
+      const chosen = resolved.variants[resolved.defaultVariant] ?? resolved.variants[0];
       return {
-        title: info.title,
-        cover: info.cover,
-        variants,
-        defaultVariant: qualities.indexOf(defaultQuality(qualities, config)),
-        ...(info.list ? { list: info.list } : {}),
+        title: resolved.title,
+        ...(resolved.cover ? { cover: resolved.cover } : {}),
+        url,
+        ref: chosen.ref,
       };
     },
     cacheKey(ref) {

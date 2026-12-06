@@ -1,5 +1,19 @@
 /** Bilibili Web 接口：视频信息、清晰度、播放地址与扫码登录。网络请求一律经插件 fetch。 */
-import type { VideoCaptions, VideoList, VideoListItem } from "@tau/plugins";
+import type { VideoCaptions } from "@tau/plugins";
+
+export interface VideoListItem {
+  title: string;
+  cover?: string;
+  duration?: number;
+  url: string;
+}
+
+export interface VideoList {
+  title: string;
+  label: string;
+  items: readonly VideoListItem[];
+  current?: number;
+}
 
 export interface Credentials {
   SESSDATA?: string;

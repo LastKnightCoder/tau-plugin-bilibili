@@ -21,7 +21,7 @@ Add courses and lectures from Bilibili to Tau so you can take notes while watchi
 - `b23.tv` short links;
 - Collection and series pages from an uploader's space.
 
-When a video belongs to a collection or has multiple parts, the add dialog shows "Choose several" so you can pick several episodes and add them at once. Collection and series page links open the selection list directly. In a project, the added video notes go under a new document named after the collection. Adding several at once requires Tau 0.71.0 or later.
+When a video belongs to a collection or has multiple parts, the add dialog shows "Choose several" so you can pick several episodes and add them at once. Collection and series page links open the selection list directly. In a project, the added video notes go under a new document named after the collection.
 
 Licensed anime, paid courses, and other separately authorized content are not supported.
 

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { av2bv, credentialsFromQr, isBilibiliUrl, parseVideoUrl } from "./api";
-import { createBilibiliInstance } from "./provider";
+import { createBilibiliInstance, readConfig, resolveBilibiliVideo } from "./provider";
 
 const signal = () => new AbortController().signal;
 const json = (data: unknown, code = 0) =>
@@ -56,9 +56,10 @@ it("识别视频页、短链与 av 号，不匹配其他网站", () => {
 
 it("解析分 P 标题与清晰度，未登录默认不超过 720P", async () => {
   const fetcher = bilibiliFetch();
-  const instance = createBilibiliInstance({}, fetcher);
-  const result = await instance.resolve(
+  const result = await resolveBilibiliVideo(
     "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+    readConfig({}),
+    fetcher,
     signal()
   );
   expect(result.title).toBe("费曼学习法 - 第二讲");
@@ -68,19 +69,29 @@ it("解析分 P 标题与清晰度，未登录默认不超过 720P", async () =>
     quality: 80,
   });
   expect(result.variants[0]).toMatchObject({ label: "1080P+ 高码率", hint: "大会员" });
-  expect(result.variants[result.defaultVariant!].ref.quality).toBe(64);
+  expect(result.variants[result.defaultVariant].ref.quality).toBe(64);
   const headers = fetcher.mock.calls[0][1]?.headers as Record<string, string>;
   expect(headers.Cookie).toBeUndefined();
+
+  const resolvedItem = await createBilibiliInstance({}, fetcher).resolveUrl!(
+    "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+    signal()
+  );
+  expect(resolvedItem).toMatchObject({
+    title: "费曼学习法 - 第二讲",
+    ref: { bvid: "BV1xx411c7mD", cid: "200", quality: 64 },
+  });
 });
 
 it("登录凭据写入 Cookie，大会员默认最高清晰度", async () => {
   const fetcher = bilibiliFetch();
-  const instance = createBilibiliInstance(
-    { SESSDATA: "sess", bfe_id: "bfe", user: { name: "u", avatar: "", vipStatus: 1 } },
-    fetcher
+  const result = await resolveBilibiliVideo(
+    "https://www.bilibili.com/video/BV1xx411c7mD",
+    readConfig({ SESSDATA: "sess", bfe_id: "bfe", user: { name: "u", avatar: "", vipStatus: 1 } }),
+    fetcher,
+    signal()
   );
-  const result = await instance.resolve("https://www.bilibili.com/video/BV1xx411c7mD", signal());
-  expect(result.variants[result.defaultVariant!].ref.quality).toBe(112);
+  expect(result.variants[result.defaultVariant].ref.quality).toBe(112);
   const headers = fetcher.mock.calls[0][1]?.headers as Record<string, string>;
   expect(headers.Cookie).toBe("SESSDATA=sess;bfe_id=bfe");
 });
@@ -214,8 +225,10 @@ it("合集里的多 P 视频按分 P 展开，粘贴的那一 P 标为当前项"
     const url = String(input);
     return json(url.includes("/x/web-interface/view") ? seasonView : playData);
   });
-  const result = await createBilibiliInstance({}, fetcher).resolve(
+  const result = await resolveBilibiliVideo(
     "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+    readConfig({}),
+    fetcher,
     signal()
   );
   expect(result.list?.title).toBe("学习方法合集");
@@ -255,8 +268,10 @@ it("合集页链接翻页取全，第一项作为单个视频且不标当前项"
       });
     return json(playData);
   });
-  const result = await createBilibiliInstance({}, fetcher).resolve(
+  const result = await resolveBilibiliVideo(
     "https://space.bilibili.com/42/lists/7?type=season",
+    readConfig({}),
+    fetcher,
     signal()
   );
   expect(result.list?.title).toBe("整套课程");
@@ -288,8 +303,10 @@ it.each(["season", "series"])("%s 页缺少总数时继续翻页，并展开稿�
     if (url.pathname.endsWith("/playurl")) return json(playData);
     throw new Error(`unexpected ${url}`);
   });
-  const result = await createBilibiliInstance({}, fetcher).resolve(
+  const result = await resolveBilibiliVideo(
     `https://space.bilibili.com/42/lists/7?type=${kind}`,
+    readConfig({}),
+    fetcher,
     signal()
   );
   expect(requested).toEqual([1, 2]);
@@ -327,8 +344,10 @@ it("展开分 P 达到列表上限后停止请求后续稿件", async () => {
     if (url.pathname.endsWith("/playurl")) return json(playData);
     throw new Error(`unexpected ${url}`);
   });
-  const result = await createBilibiliInstance({}, fetcher).resolve(
+  const result = await resolveBilibiliVideo(
     "https://space.bilibili.com/42/lists/7",
+    readConfig({}),
+    fetcher,
     signal()
   );
   expect(viewed).toEqual(["BV1"]);
@@ -375,7 +394,7 @@ it.each(["pages", "season"])(
       kind === "pages"
         ? `https://www.bilibili.com/video/${view.bvid}?p=501`
         : "https://www.bilibili.com/video/BV501";
-    const result = await createBilibiliInstance({}, fetcher).resolve(url, signal());
+    const result = await resolveBilibiliVideo(url, readConfig({}), fetcher, signal());
     expect(result.list).toBeUndefined();
     expect(result.variants[result.defaultVariant ?? 0].ref).toMatchObject({
       bvid: data.bvid,

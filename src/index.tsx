@@ -4,6 +4,7 @@ import { Button, Input } from "@tau/ui";
 import { definePlugin, useI18n, type PluginContext, type PluginSettingsProps } from "@tau/plugins";
 import { QR_STATUS, checkLogin, credentialsFromQr, getQrCode, pollQrCode } from "./api";
 import { createBilibiliInstance, readConfig, type BilibiliConfig } from "./provider";
+import { BilibiliPicker } from "./picker";
 import { messages } from "./i18n";
 
 declare const __PLUGIN_META__: { id: string; name: string; version: string };
@@ -229,6 +230,7 @@ export default definePlugin({
       context.video.register({
         id: context.pluginId,
         name: "Bilibili",
+        picker: BilibiliPicker,
         create: config => createBilibiliInstance(config, context.fetch),
       });
       context.settings.register({
