@@ -41,6 +41,9 @@
   "picker.stop": "停止",
   "picker.cancel": "取消",
   "picker.confirm": "添加视频",
+  "picker.audio.listOnly": "该链接包含多个视频，当前位置一次只能添加一条音频，请粘贴单个视频链接",
+  "picker.audio.analyze": "解析音频",
+  "picker.audio.confirm": "添加音频",
   "picker.addMany": "添加已选 ({{count}})",
   "picker.retryFailed": "重试失败 ({{count}})"
 }

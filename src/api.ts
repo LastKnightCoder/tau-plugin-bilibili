@@ -36,9 +36,22 @@ export interface VideoInfo {
   list?: VideoList;
 }
 
+export interface AudioInfo {
+  bvid: string;
+  cid: string;
+  title: string;
+  cover: string;
+  list?: VideoList;
+}
+
 export interface PlayUrl {
   video: string;
   audio: string;
+}
+
+export interface AudioPlayUrl {
+  url: string;
+  expiresAt?: number;
 }
 
 const API = "https://api.bilibili.com";
@@ -363,12 +376,12 @@ interface PlayData {
 const playUrl = (bvid: string, cid: string, quality: number) =>
   `${API}/x/player/wbi/playurl?cid=${cid}&bvid=${bvid}&qn=${quality}&type=&otype=json&fourk=1&fnver=0&fnval=80`;
 
-export async function getVideoInfo(
+async function getMediaMeta(
   fetcher: Fetch,
   url: string,
   credentials?: Credentials,
   signal?: AbortSignal
-): Promise<VideoInfo> {
+): Promise<AudioInfo> {
   // 合集 / 系列页没有「当前视频」：取第一项作为单个视频，列表不带 current
   const space = parseSpaceListUrl(url);
   let view: ViewData;
@@ -393,19 +406,40 @@ export async function getVideoInfo(
   }
   const part = view.pages.find(part => part.page === page);
   const cid = String(part?.cid ?? view.cid);
-  const quality = await getJson<PlayData>(
-    fetcher,
-    playUrl(view.bvid, cid, 127),
-    credentials,
-    signal
-  );
   return {
     bvid: view.bvid,
     cid,
     title: part && page > 1 && part.part ? `${view.title} - ${part.part}` : view.title,
     cover: view.pic,
-    acceptQuality: quality.accept_quality ?? [],
     ...(list ? { list } : {}),
+  };
+}
+
+export async function getAudioInfo(
+  fetcher: Fetch,
+  url: string,
+  credentials?: Credentials,
+  signal?: AbortSignal
+): Promise<AudioInfo> {
+  return getMediaMeta(fetcher, url, credentials, signal);
+}
+
+export async function getVideoInfo(
+  fetcher: Fetch,
+  url: string,
+  credentials?: Credentials,
+  signal?: AbortSignal
+): Promise<VideoInfo> {
+  const meta = await getMediaMeta(fetcher, url, credentials, signal);
+  const quality = await getJson<PlayData>(
+    fetcher,
+    playUrl(meta.bvid, meta.cid, 127),
+    credentials,
+    signal
+  );
+  return {
+    ...meta,
+    acceptQuality: quality.accept_quality ?? [],
   };
 }
 
@@ -428,6 +462,15 @@ async function firstAvailable(
 const candidates = (streams: { baseUrl: string; backupUrl?: string[] }[]) =>
   streams.flatMap(stream => [stream.baseUrl, ...(stream.backupUrl ?? [])]);
 
+function expiresAtFromUrl(url: string): number | undefined {
+  try {
+    const deadline = Number(new URL(url).searchParams.get("deadline"));
+    return Number.isFinite(deadline) && deadline > 0 ? deadline * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** DASH 播放地址：音频取最高档，视频优先匹配所选清晰度，均探测可用后选取。 */
 export async function getPlayUrl(
   fetcher: Fetch,
@@ -448,6 +491,25 @@ export async function getPlayUrl(
       (await firstAvailable(fetcher, candidates(matching.length ? matching : video), signal)) ??
       video[0].baseUrl,
     audio: (await firstAvailable(fetcher, candidates(audio), signal)) ?? audio[0].baseUrl,
+  };
+}
+
+/** 纯音频 DASH 播放地址：取最高档可用音频轨，并从链接参数提取过期时间。 */
+export async function getAudioPlayUrl(
+  fetcher: Fetch,
+  bvid: string,
+  cid: string,
+  credentials?: Credentials,
+  signal?: AbortSignal
+): Promise<AudioPlayUrl> {
+  const data = await getJson<PlayData>(fetcher, playUrl(bvid, cid, 80), credentials, signal);
+  const audio = [...(data.dash?.audio ?? [])].sort((a, b) => b.id - a.id);
+  if (!audio.length) throw new Error("音频流不可用，可能需要大会员权限或视频已失效");
+  const url = (await firstAvailable(fetcher, candidates(audio), signal)) ?? audio[0].baseUrl;
+  const expiresAt = expiresAtFromUrl(url);
+  return {
+    url,
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
 }
 

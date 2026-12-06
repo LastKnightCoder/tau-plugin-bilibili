@@ -1,6 +1,12 @@
 import { expect, it, vi } from "vitest";
 import { av2bv, credentialsFromQr, isBilibiliUrl, parseVideoUrl } from "./api";
-import { createBilibiliInstance, readConfig, resolveBilibiliVideo } from "./provider";
+import {
+  createBilibiliAudioInstance,
+  createBilibiliInstance,
+  readConfig,
+  resolveBilibiliAudio,
+  resolveBilibiliVideo,
+} from "./provider";
 
 const signal = () => new AbortController().signal;
 const json = (data: unknown, code = 0) =>
@@ -402,3 +408,61 @@ it.each(["pages", "season"])(
     });
   }
 );
+
+it("音频提供方解析时不请求清晰度接口，播放返回最高档音频流、Referer 与过期时间并支持平台字幕", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    if (init?.method === "HEAD") return new Response(null, { status: 200 });
+    if (url.includes("/x/web-interface/view")) return json(view);
+    if (url.includes("/x/player/wbi/playurl"))
+      return json({
+        accept_quality: [80],
+        dash: {
+          video: [{ id: 80, baseUrl: "https://cdn.test/v80" }],
+          audio: [
+            { id: 30216, baseUrl: "https://cdn.test/a-low.m4s?deadline=1700000000" },
+            { id: 30280, baseUrl: "https://cdn.test/a-high.m4s?deadline=1800000000" },
+          ],
+        },
+      });
+    if (url.includes("/x/player/wbi/v2"))
+      return json({
+        subtitle: { subtitles: [{ lan: "zh-CN", subtitle_url: "//cdn.test/sub" }] },
+      });
+    if (url === "https://cdn.test/sub")
+      return new Response(JSON.stringify({ body: [{ from: 1, to: 2, content: "字幕内容" }] }));
+    throw new Error(`unexpected ${url}`);
+  });
+
+  const audio = createBilibiliAudioInstance({ SESSDATA: "sess" }, fetcher);
+  expect(audio.matches?.("https://www.bilibili.com/video/BV1xx411c7mD?p=2")).toBe(true);
+  const resolved = await resolveBilibiliAudio(
+    "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+    readConfig({ SESSDATA: "sess" }),
+    fetcher,
+    signal()
+  );
+  expect(resolved).toMatchObject({
+    title: "费曼学习法 - 第二讲",
+    ref: { bvid: "BV1xx411c7mD", cid: "200" },
+  });
+  expect(fetcher.mock.calls.some(call => String(call[0]).includes("playurl"))).toBe(false);
+
+  const playback = await audio.getPlayback(resolved.ref, signal());
+  expect(playback).toEqual({
+    url: "https://cdn.test/a-high.m4s?deadline=1800000000",
+    headers: expect.objectContaining({ Referer: "https://www.bilibili.com/" }),
+    mimeType: "audio/mp4",
+    expiresAt: 1_800_000_000_000,
+  });
+
+  await expect(audio.getCaptions(resolved.ref, signal())).resolves.toEqual({
+    language: "zh-CN",
+    segments: [{ text: "字幕内容", start: 1000, end: 2000 }],
+  });
+
+  const empty = bilibiliFetch({ dash: { video: [], audio: [] } });
+  await expect(
+    createBilibiliAudioInstance({}, empty).getPlayback({ bvid: "BV1", cid: "1" }, signal())
+  ).rejects.toThrow("音频流不可用");
+});

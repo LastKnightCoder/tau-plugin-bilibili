@@ -3,8 +3,13 @@ import qrcode from "qrcode-generator";
 import { Button, Input } from "@tau/ui";
 import { definePlugin, useI18n, type PluginContext, type PluginSettingsProps } from "@tau/plugins";
 import { QR_STATUS, checkLogin, credentialsFromQr, getQrCode, pollQrCode } from "./api";
-import { createBilibiliInstance, readConfig, type BilibiliConfig } from "./provider";
-import { BilibiliPicker } from "./picker";
+import {
+  createBilibiliAudioInstance,
+  createBilibiliInstance,
+  readConfig,
+  type BilibiliConfig,
+} from "./provider";
+import { BilibiliAudioPicker, BilibiliPicker } from "./picker";
 import { messages } from "./i18n";
 
 declare const __PLUGIN_META__: { id: string; name: string; version: string };
@@ -233,6 +238,14 @@ export default definePlugin({
         picker: BilibiliPicker,
         create: config => createBilibiliInstance(config, context.fetch),
       });
+      if (context.audio) {
+        context.audio.register({
+          id: context.pluginId,
+          name: "Bilibili",
+          picker: BilibiliAudioPicker,
+          create: config => createBilibiliAudioInstance(config, context.fetch),
+        });
+      }
       context.settings.register({
         id: "account",
         title: "Bilibili",

@@ -41,6 +41,9 @@
   "picker.stop": "Stop",
   "picker.cancel": "Cancel",
   "picker.confirm": "Add video",
+  "picker.audio.listOnly": "This link contains multiple videos. Only one audio item can be added here, so paste a single video link",
+  "picker.audio.analyze": "Analyze audio",
+  "picker.audio.confirm": "Add audio",
   "picker.addMany": "Add selected ({{count}})",
   "picker.retryFailed": "Retry failed ({{count}})"
 }

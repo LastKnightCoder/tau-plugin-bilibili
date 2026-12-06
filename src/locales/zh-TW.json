@@ -41,6 +41,9 @@
   "picker.stop": "停止",
   "picker.cancel": "取消",
   "picker.confirm": "加入影片",
+  "picker.audio.listOnly": "這個連結包含多部影片，此處一次只能加入一條音訊，請貼上單一影片連結",
+  "picker.audio.analyze": "解析音訊",
+  "picker.audio.confirm": "加入音訊",
   "picker.addMany": "加入已選 ({{count}})",
   "picker.retryFailed": "重試失敗 ({{count}})"
 }

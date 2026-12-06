@@ -1,14 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select } from "@tau/ui";
-import { useI18n, type SelectedVideoItem, type VideoPickerProps } from "@tau/plugins";
-import { isBilibiliUrl } from "./api";
+import {
+  useI18n,
+  type AudioPickerProps,
+  type SelectedAudioItem,
+  type SelectedVideoItem,
+  type VideoPickerProps,
+} from "@tau/plugins";
+import { isBilibiliUrl, type VideoList } from "./api";
 import { messages } from "./i18n";
-import { readConfig, resolveBilibiliVideo, type BilibiliResolved } from "./provider";
+import {
+  readConfig,
+  resolveBilibiliAudio,
+  resolveBilibiliVideo,
+  type BilibiliVariant,
+} from "./provider";
+
+type MediaItem = SelectedVideoItem & SelectedAudioItem;
+
+interface ResolvedMedia {
+  title: string;
+  cover?: string;
+  variants: readonly BilibiliVariant[];
+  defaultVariant: number;
+  list?: VideoList;
+}
 
 type BatchRowState =
   | { status: "pending" }
   | { status: "running" }
-  | { status: "done"; item: SelectedVideoItem }
+  | { status: "done"; item: MediaItem }
   | { status: "failed"; error: string };
 
 function formatDuration(seconds: number | undefined): string {
@@ -21,7 +42,8 @@ function formatDuration(seconds: number | undefined): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-export function BilibiliPicker({
+function BilibiliMediaPicker({
+  mode,
   context,
   config: rawConfig,
   multiple,
@@ -30,14 +52,15 @@ export function BilibiliPicker({
   setLocked,
   onConfirm,
   onCancel,
-}: VideoPickerProps) {
+}: (VideoPickerProps | AudioPickerProps) & { mode: "video" | "audio" }) {
   const { t } = useI18n(messages);
+  const isAudio = mode === "audio";
   const config = useMemo(() => readConfig(rawConfig), [rawConfig]);
   const [url, setUrl] = useState(initialUrl);
   const [analyzing, setAnalyzing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resolved, setResolved] = useState<BilibiliResolved | null>(null);
+  const [resolved, setResolved] = useState<ResolvedMedia | null>(null);
   const [variant, setVariant] = useState(0);
   const [pickingList, setPickingList] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
@@ -46,6 +69,20 @@ export function BilibiliPicker({
   const lastClickedRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const submittingRef = useRef(false);
+
+  const resolveMedia = async (targetUrl: string, signal: AbortSignal): Promise<ResolvedMedia> => {
+    if (isAudio) {
+      const info = await resolveBilibiliAudio(targetUrl, config, context.fetch, signal);
+      return {
+        title: info.title,
+        ...(info.cover ? { cover: info.cover } : {}),
+        variants: [{ label: "", ref: info.ref }],
+        defaultVariant: 0,
+        ...(info.list ? { list: info.list } : {}),
+      };
+    }
+    return resolveBilibiliVideo(targetUrl, config, context.fetch, signal);
+  };
 
   useEffect(() => {
     setLocked?.(analyzing || submitting || batchRunning);
@@ -87,10 +124,10 @@ export function BilibiliPicker({
     setAnalyzing(true);
     setError(null);
     try {
-      const info = await resolveBilibiliVideo(trimmed, config, context.fetch, controller.signal);
+      const info = await resolveMedia(trimmed, controller.signal);
       if (controller.signal.aborted) return;
       if (!multiple && info.list && info.list.current === undefined) {
-        setError(t("picker.listOnly"));
+        setError(t(isAudio ? "picker.audio.listOnly" : "picker.listOnly"));
         return;
       }
       lastClickedRef.current = null;
@@ -186,12 +223,7 @@ export function BilibiliPicker({
         rows.set(idx, { status: "running" });
         setBatchRows(new Map(rows));
         try {
-          const info = await resolveBilibiliVideo(
-            entry.url,
-            config,
-            context.fetch,
-            controller.signal
-          );
+          const info = await resolveMedia(entry.url, controller.signal);
           const chosen = info.variants[info.defaultVariant] ?? info.variants[0];
           rows.set(idx, {
             status: "done",
@@ -451,7 +483,7 @@ export function BilibiliPicker({
           </Button>
         </div>
 
-        {resolved.variants.length > 1 && (
+        {!isAudio && resolved.variants.length > 1 && (
           <div className="flex flex-col gap-1.5">
             <span className="text-ink-2 text-[12px] font-medium">{t("picker.quality")}</span>
             <Select
@@ -501,7 +533,7 @@ export function BilibiliPicker({
             loading={submitting}
             onClick={() => void confirmSingle()}
           >
-            {t("picker.confirm")}
+            {t(isAudio ? "picker.audio.confirm" : "picker.confirm")}
           </Button>
         </div>
       </div>
@@ -540,9 +572,17 @@ export function BilibiliPicker({
           disabled={!url.trim()}
           onClick={() => void analyze()}
         >
-          {t("picker.analyze")}
+          {t(isAudio ? "picker.audio.analyze" : "picker.analyze")}
         </Button>
       </div>
     </div>
   );
+}
+
+export function BilibiliPicker(props: VideoPickerProps) {
+  return <BilibiliMediaPicker {...props} mode="video" />;
+}
+
+export function BilibiliAudioPicker(props: AudioPickerProps) {
+  return <BilibiliMediaPicker {...props} mode="audio" />;
 }

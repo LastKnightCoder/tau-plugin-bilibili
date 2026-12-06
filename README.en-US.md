@@ -10,6 +10,12 @@ Add courses and lectures from Bilibili to Tau so you can take notes while watchi
 2. **Add a video**: Choose "Bilibili" when using "Add video" in a project or inserting a video in the editor or Whiteboards, then paste the video link.
 3. **Choose quality**: Once parsed, pick a quality option. Playback begins as soon as the video downloads locally.
 
+## Listen as Audio
+
+Choose "Bilibili" from the audio menu in a project, the editor, or a Whiteboard, then paste a video link to listen to its audio track. You can also select several parts or collection episodes at once.
+
+Audio uses the same sign-in settings as video. New Audio Notes read platform captions when available; you can still transcribe audio manually.
+
 ## What You Can Do
 
 - **Take Video Notes**: Videos added to a project open in a split view—watch on the left and write on the right—with timestamps and frame snapshots. See [Video Notes](https://taunote.app/docs/video-notes/) for details.

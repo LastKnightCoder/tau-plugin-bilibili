@@ -1,7 +1,17 @@
-import type { JsonValue, SelectedVideoItem, VideoInstance, VideoRef } from "@tau/plugins";
+import type {
+  AudioInstance,
+  AudioRef,
+  JsonValue,
+  SelectedAudioItem,
+  SelectedVideoItem,
+  VideoInstance,
+  VideoRef,
+} from "@tau/plugins";
 import {
   QUALITY_LABELS,
   STREAM_HEADERS,
+  getAudioInfo,
+  getAudioPlayUrl,
   getPlayUrl,
   getCaptions,
   getVideoInfo,
@@ -28,6 +38,15 @@ export interface BilibiliResolved {
   defaultVariant: number;
   list?: VideoList;
 }
+
+export interface BilibiliAudioResolved {
+  title: string;
+  cover?: string;
+  ref: AudioRef;
+  list?: VideoList;
+}
+
+export type BilibiliAudioInstance = AudioInstance & Required<Pick<AudioInstance, "getCaptions">>;
 
 /** 历史数据未记录清晰度时按 1080P 处理。 */
 const DEFAULT_QUALITY = 80;
@@ -61,6 +80,13 @@ function readRef(ref: VideoRef) {
   if (!bvid || !cid) throw new Error("缺少 Bilibili 视频信息，请重新添加视频");
   const quality = typeof ref.quality === "number" ? ref.quality : DEFAULT_QUALITY;
   return { bvid, cid, quality };
+}
+
+function readAudioRef(ref: AudioRef) {
+  const bvid = text(ref.bvid);
+  const cid = typeof ref.cid === "number" ? String(ref.cid) : text(ref.cid);
+  if (!bvid || !cid) throw new Error("缺少 Bilibili 音频信息，请重新添加音频");
+  return { bvid, cid };
 }
 
 /** 未登录最高 720P、登录最高 1080P，大会员取最高档。 */
@@ -97,6 +123,21 @@ export async function resolveBilibiliVideo(
   };
 }
 
+export async function resolveBilibiliAudio(
+  url: string,
+  config: BilibiliConfig,
+  fetcher: Fetch,
+  signal: AbortSignal
+): Promise<BilibiliAudioResolved> {
+  const info = await getAudioInfo(fetcher, url, config, signal);
+  return {
+    title: info.title,
+    ...(info.cover ? { cover: info.cover } : {}),
+    ref: { bvid: info.bvid, cid: info.cid },
+    ...(info.list ? { list: info.list } : {}),
+  };
+}
+
 export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoInstance {
   const config = readConfig(value);
   return {
@@ -126,6 +167,39 @@ export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoI
     },
     getCaptions(ref, signal) {
       const { bvid, cid } = readRef(ref);
+      return getCaptions(fetcher, bvid, cid, config, signal);
+    },
+  };
+}
+
+export function createBilibiliAudioInstance(
+  value: JsonValue,
+  fetcher: Fetch
+): BilibiliAudioInstance {
+  const config = readConfig(value);
+  return {
+    matches: isBilibiliUrl,
+    async resolveUrl(url, signal): Promise<SelectedAudioItem> {
+      const resolved = await resolveBilibiliAudio(url, config, fetcher, signal);
+      return {
+        title: resolved.title,
+        ...(resolved.cover ? { cover: resolved.cover } : {}),
+        url,
+        ref: resolved.ref,
+      };
+    },
+    async getPlayback(ref, signal) {
+      const { bvid, cid } = readAudioRef(ref);
+      const audio = await getAudioPlayUrl(fetcher, bvid, cid, config, signal);
+      return {
+        url: audio.url,
+        headers: STREAM_HEADERS,
+        mimeType: "audio/mp4",
+        ...(audio.expiresAt !== undefined ? { expiresAt: audio.expiresAt } : {}),
+      };
+    },
+    getCaptions(ref, signal) {
+      const { bvid, cid } = readAudioRef(ref);
       return getCaptions(fetcher, bvid, cid, config, signal);
     },
   };
