@@ -1,6 +1,6 @@
 # Bilibili
 
-Requires Tau desktop 0.75.0 or later.
+Requires Tau desktop 0.75.0 or mobile 0.12.18 or later.
 
 Add courses and lectures from Bilibili to Tau so you can take notes while watching. Videos are cached locally for offline playback; when subtitles are available, you can read along and clip lines straight into your notes.
 
@@ -41,6 +41,6 @@ Sign-in credentials are stored only on your computer, and the QR code is generat
 
 ## FAQ
 
-**Does it work on mobile?** No, the Bilibili plugin is desktop-only.
+**Does it work on mobile?** Yes, it requires Tau mobile 0.12.18 or later.
 
 **What if it says the video stream is unavailable?** The video may require a Premium member account or may no longer be available. Try signing in with a Premium member account or selecting a different quality.
