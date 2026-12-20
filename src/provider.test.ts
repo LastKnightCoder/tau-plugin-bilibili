@@ -466,3 +466,99 @@ it("音频提供方解析时不请求清晰度接口，播放返回最高档音�
     createBilibiliAudioInstance({}, empty).getPlayback({ bvid: "BV1", cid: "1" }, signal())
   ).rejects.toThrow("音频流不可用");
 });
+
+it("单文件失败后只切换同画质完整双轨，刷新不跳回首选，单独转录不取画面", async () => {
+  const base = {
+    bandwidth: 123000,
+    SegmentBase: { Initialization: "0-99", indexRange: "100-149" },
+  };
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/view")) return json({ ...view, rights: { download: 1 } });
+    if (path === "/x/player/playurl")
+      return json({
+        quality: 64,
+        format: "mp4720",
+        timelength: 50000,
+        durl: [{ url: "https://cdn.test/both.mp4", length: 50000 }],
+      });
+    return json({
+      timelength: 50000,
+      dash: {
+        video: [
+          { ...base, id: 80, codecs: "avc1.4d4028", baseUrl: "https://cdn.test/other" },
+          {
+            ...base,
+            id: 64,
+            codecs: "avc1.4d401f",
+            baseUrl: "https://cdn.test/video?deadline=123",
+          },
+        ],
+        audio: [
+          {
+            id: 30281,
+            bandwidth: 300000,
+            codecs: "mp4a.40.2",
+            baseUrl: "https://cdn.test/unindexed",
+          },
+          {
+            ...base,
+            id: 30280,
+            codecs: "mp4a.40.2",
+            baseUrl: "https://cdn.test/audio?deadline=120",
+          },
+        ],
+      },
+    });
+  });
+  const instance = createBilibiliInstance({}, fetcher);
+  const ref = { bvid: view.bvid, cid: 100, quality: 64 };
+  const opts = { dashCodecs: ["avc1"] };
+  const qualities = await instance.getQualities(ref, signal(), opts);
+  expect(qualities.map(item => item.ref.quality)).toEqual([80, 64]);
+  const first = await instance.getPlayback(ref, signal(), opts);
+  if (first.kind !== "stream" || !first.candidate) throw Error("missing progressive candidate");
+  expect(first.stream.url).toBe("https://cdn.test/both.mp4");
+  const next = await instance.getPlayback(ref, signal(), { ...opts, failed: [first.candidate] });
+  if (next.kind !== "dash") throw Error("missing DASH candidate");
+  expect(next.video.url).toBe("https://cdn.test/video?deadline=123");
+  expect(next.audio.indexRange).toBe("100-149");
+  await expect(
+    instance.getDownload(ref, signal(), {
+      ...opts,
+      failed: [first.candidate],
+      refresh: next.candidate,
+    })
+  ).resolves.toMatchObject({
+    kind: "split",
+    video: { url: next.video.url },
+    audio: { url: next.audio.url },
+  });
+  expect(next.expiresAt).toBe(120000);
+  expect(next.duration).toBe(50);
+  expect(
+    (await instance.getPlayback(ref, signal(), { ...opts, refresh: next.candidate })).kind
+  ).toBe("dash");
+  await expect(
+    instance.getPlayback(ref, signal(), { ...opts, purpose: "audio" })
+  ).resolves.toMatchObject({ kind: "stream", stream: { url: "https://cdn.test/unindexed" } });
+  await expect(instance.getPlayback({ ...ref, quality: 112 }, signal(), opts)).rejects.toThrow();
+  await expect(
+    instance.getPlayback(ref, signal(), { dashCodecs: [], failed: [first.candidate] })
+  ).rejects.toThrow();
+});
+
+it("多段或试看地址不会充当整片，禁止离线时不交付下载地址", async () => {
+  const instance = createBilibiliInstance({}, async input => {
+    if (String(input).includes("/view")) return json({ ...view, rights: { download: 0 } });
+    return json({
+      quality: 64,
+      format: "mp4",
+      timelength: 30000,
+      durl: [{ url: "https://cdn.test/1" }, { url: "https://cdn.test/2" }],
+    });
+  });
+  const ref = { bvid: view.bvid, cid: 100, quality: 64 };
+  await expect(instance.getPlayback(ref, signal(), { dashCodecs: [] })).rejects.toThrow();
+  await expect(instance.getDownload(ref, signal())).rejects.toThrow();
+});

@@ -54,7 +54,7 @@ export interface AudioPlayUrl {
   expiresAt?: number;
 }
 
-const API = "https://api.bilibili.com";
+export const API = "https://api.bilibili.com";
 const WEB = "https://www.bilibili.com";
 export const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -99,7 +99,7 @@ interface ApiResponse<T> {
   data: T;
 }
 
-async function getJson<T>(
+export async function getJson<T>(
   fetcher: Fetch,
   url: string,
   credentials: Credentials | undefined,
@@ -182,7 +182,8 @@ interface SeasonEpisode {
   pages?: ViewPage[];
 }
 
-interface ViewData {
+export interface ViewData {
+  rights?: { download?: number };
   bvid: string;
   cid: number;
   title: string;
@@ -365,15 +366,35 @@ async function getSpaceList(
   };
 }
 
-interface PlayData {
+export interface DashTrack {
+  id: number;
+  baseUrl: string;
+  backupUrl?: string[];
+  base_url?: string;
+  backup_url?: string[];
+  codecs?: string;
+  bandwidth?: number;
+  SegmentBase?: { Initialization: string; indexRange: string };
+  segment_base?: { initialization: string; index_range: string };
+}
+export interface PlayData {
+  quality?: number;
+  format?: string;
+  timelength?: number;
+  is_preview?: number;
+  is_drm?: boolean;
+  need_pay?: boolean;
+  durl?: { url: string; backup_url?: string[]; length?: number }[];
+
   accept_quality: number[];
   dash?: {
-    video: { id: number; baseUrl: string; backupUrl?: string[] }[];
-    audio: { id: number; baseUrl: string; backupUrl?: string[] }[] | null;
+    duration?: number;
+    video: DashTrack[];
+    audio: DashTrack[] | null;
   };
 }
 
-const playUrl = (bvid: string, cid: string, quality: number) =>
+export const playUrl = (bvid: string, cid: string, quality: number) =>
   `${API}/x/player/wbi/playurl?cid=${cid}&bvid=${bvid}&qn=${quality}&type=&otype=json&fourk=1&fnver=0&fnval=80`;
 
 async function getMediaMeta(
@@ -462,7 +483,7 @@ async function firstAvailable(
 const candidates = (streams: { baseUrl: string; backupUrl?: string[] }[]) =>
   streams.flatMap(stream => [stream.baseUrl, ...(stream.backupUrl ?? [])]);
 
-function expiresAtFromUrl(url: string): number | undefined {
+export function expiresAtFromUrl(url: string): number | undefined {
   try {
     const deadline = Number(new URL(url).searchParams.get("deadline"));
     return Number.isFinite(deadline) && deadline > 0 ? deadline * 1000 : undefined;

@@ -1,3 +1,4 @@
+import { availableQualities, selectPlayback } from "./playback";
 import type {
   AudioInstance,
   AudioRef,
@@ -5,6 +6,7 @@ import type {
   SelectedAudioItem,
   SelectedVideoItem,
   VideoInstance,
+  VideoPlaybackOptions,
   VideoRef,
 } from "@tau/plugins";
 import {
@@ -138,7 +140,7 @@ export async function resolveBilibiliAudio(
   };
 }
 
-export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoInstance {
+export function createBilibiliInstance(value: JsonValue, fetcher: Fetch) {
   const config = readConfig(value);
   return {
     matches: isBilibiliUrl,
@@ -156,8 +158,10 @@ export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoI
       const { bvid, cid, quality } = readRef(ref);
       return `${bvid}-${cid}-${quality}`;
     },
-    async getPlayback(ref, signal) {
-      const { bvid, cid, quality } = readRef(ref);
+    async getPlayback(ref, signal, options?: VideoPlaybackOptions) {
+      const target = readRef(ref);
+      if (options) return selectPlayback(fetcher, target, config, signal, options);
+      const { bvid, cid, quality } = target;
       const urls = await getPlayUrl(fetcher, bvid, cid, quality, config, signal);
       return {
         kind: "split",
@@ -165,11 +169,30 @@ export function createBilibiliInstance(value: JsonValue, fetcher: Fetch): VideoI
         audio: { url: urls.audio, headers: STREAM_HEADERS },
       };
     },
+    async getQualities(ref, signal, options) {
+      const target = readRef(ref);
+      const qualities = await availableQualities(fetcher, target, config, signal, options);
+      return qualities.map(quality => ({
+        label: QUALITY_LABELS[quality]?.split(" ")[0] ?? String(quality),
+        ref: { ...target, quality },
+        current: target.quality === quality,
+      }));
+    },
+    async getDownload(ref, signal, options?: VideoPlaybackOptions) {
+      const result = await selectPlayback(fetcher, readRef(ref), config, signal, {
+        dashCodecs: ["avc1", "hvc1", "hev1", "av01"],
+        ...options,
+        purpose: "download",
+      });
+      return result.kind === "dash"
+        ? { kind: "split" as const, video: result.video, audio: result.audio }
+        : { kind: "file" as const, stream: result.stream };
+    },
     getCaptions(ref, signal) {
       const { bvid, cid } = readRef(ref);
       return getCaptions(fetcher, bvid, cid, config, signal);
     },
-  };
+  } satisfies VideoInstance;
 }
 
 export function createBilibiliAudioInstance(

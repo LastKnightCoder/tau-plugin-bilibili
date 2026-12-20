@@ -4,6 +4,8 @@ allowBuilds:
   protobufjs: false
 
 minimumReleaseAgeExclude:
+  - "@xiongtao.xt/tau-plugins@0.80.0"
+  - "@xiongtao.xt/tau-ui@0.10.0"
   - "@xiongtao.xt/tau-ui@0.7.1"
   - "@xiongtao.xt/tau-plugins@0.69.0"
   - "@xiongtao.xt/tau-plugins@0.63.0"

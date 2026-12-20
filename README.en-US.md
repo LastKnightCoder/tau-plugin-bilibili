@@ -1,14 +1,16 @@
 # Bilibili
 
-Requires Tau desktop 0.75.0 or mobile 0.12.18 or later.
+Requires Tau desktop 0.78.0 or mobile 0.13.0 or later.
 
-Add courses and lectures from Bilibili to Tau so you can take notes while watching. Videos are cached locally for offline playback; when subtitles are available, you can read along and clip lines straight into your notes.
+Add courses and lectures from Bilibili to Tau so you can take notes while watching. Stream compatible formats directly. When subtitles are available, you can read along and clip lines straight into your notes.
+
+When multiple qualities are available, select the quality next to playback speed. Your position and speed stay the same. Reopening the video restores the original quality.
 
 ## Get Started in 3 Steps
 
 1. **Install the plugin**: Install "Bilibili" from the Plugin Center and enable it right away—no restart needed.
 2. **Add a video**: Choose "Bilibili" when using "Add video" in a project or inserting a video in the editor or Whiteboards, then paste the video link.
-3. **Choose quality**: Once parsed, pick a quality option. Playback begins as soon as the video downloads locally.
+3. **Choose quality** and open the video. For supported videos, choose Download to device from the menu or turn on Automatically cache videos in Cache settings.
 
 ## Listen as Audio
 
@@ -41,6 +43,6 @@ Sign-in credentials are stored only on your computer, and the QR code is generat
 
 ## FAQ
 
-**Does it work on mobile?** Yes, it requires Tau mobile 0.12.18 or later.
+**Does it work on mobile?** Yes, it requires Tau mobile 0.13.0 or later.
 
 **What if it says the video stream is unavailable?** The video may require a Premium member account or may no longer be available. Try signing in with a Premium member account or selecting a different quality.

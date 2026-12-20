@@ -15,16 +15,16 @@
       "keywords": ["Bilibili", "video", "audio"]
     }
   },
-  "version": "0.2.14",
+  "version": "0.2.16",
   "targets": {
     "desktop": {
-      "minAppVersion": "0.75.0"
+      "minAppVersion": "0.78.0"
     },
     "ios": {
-      "minAppVersion": "0.12.18"
+      "minAppVersion": "0.13.0"
     },
     "android": {
-      "minAppVersion": "0.12.18"
+      "minAppVersion": "0.13.0"
     }
   }
 }
