@@ -548,6 +548,44 @@ it("单文件失败后只切换同画质完整双轨，刷新不跳回首选，�
   ).rejects.toThrow();
 });
 
+it("转录期间出现更高码率音轨时仍在原轨换线和续签，耗尽后停止", async () => {
+  const audio = {
+    id: 30280,
+    bandwidth: 160000,
+    codecs: "mp4a.40.2",
+    baseUrl: "https://cdn.test/main",
+    backupUrl: ["https://backup.test/audio?deadline=120"],
+  };
+  const tracks = [audio];
+  const instance = createBilibiliInstance(
+    {},
+    bilibiliFetch({ timelength: 50000, dash: { audio: tracks, video: [] } })
+  );
+  const ref = { bvid: view.bvid, cid: 100, quality: 64 };
+  const get = (failed: string[], refresh?: string) =>
+    instance.getPlayback(ref, signal(), { purpose: "audio", dashCodecs: [], failed, refresh });
+  const main = await get([]);
+  if (main.kind !== "stream" || !main.candidate) throw Error("missing primary audio candidate");
+  expect(main.stream.url).toBe(audio.baseUrl);
+  tracks.unshift({
+    id: 30281,
+    bandwidth: 300000,
+    codecs: "mp4a.40.2",
+    baseUrl: "https://cdn.test/other",
+    backupUrl: ["https://backup.test/other"],
+  });
+  const backup = await get([main.candidate]);
+  if (backup.kind !== "stream" || !backup.candidate) throw Error("missing backup audio candidate");
+  expect(backup).toMatchObject({ stream: { url: audio.backupUrl[0] }, expiresAt: 120000 });
+  audio.backupUrl = ["https://backup.test/audio?deadline=180"];
+  await expect(get([], backup.candidate)).resolves.toMatchObject({
+    candidate: backup.candidate,
+    stream: { url: audio.backupUrl[0] },
+    expiresAt: 180000,
+  });
+  await expect(get([main.candidate, backup.candidate])).rejects.toThrow();
+});
+
 it("多段或试看地址不会充当整片，禁止离线时不交付下载地址", async () => {
   const instance = createBilibiliInstance({}, async input => {
     if (String(input).includes("/view")) return json({ ...view, rights: { download: 0 } });

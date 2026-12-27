@@ -51,9 +51,15 @@ function representation(track: DashTrack, url: string): VideoDashTrack | null {
   };
 }
 
-function selectAudio(tracks: readonly DashTrack[] | null, audioOnly = false) {
+function selectAudio(tracks: readonly DashTrack[] | null, options?: VideoPlaybackOptions) {
+  const audioOnly = options?.purpose === "audio";
+  // 续签时可用档位可能变化，换线只使用原音轨的地址。
+  const previous = audioOnly
+    ? (options.refresh ?? options.failed?.find(key => key.startsWith("audio-")))
+    : undefined;
   return (tracks ?? [])
     .filter(track => {
+      if (previous && !previous.startsWith(`audio-${track.id}-`)) return false;
       const [url] = urls(track);
       return track.codecs?.startsWith("mp4a.") && url && (audioOnly || representation(track, url));
     })
@@ -205,16 +211,23 @@ export async function selectPlayback(
   const duration = data.timelength ?? (dash?.duration ?? 0) * 1000;
   if (!available(data) || !dash || !full(duration))
     throw new Error("未获取到完整视频，请检查账号权限");
-  const audio = selectAudio(dash.audio, options.purpose === "audio");
+  const audio = selectAudio(dash.audio, options);
   if (!audio) throw new Error("无法获取可用音轨");
   const audioUrls = urls(audio);
-  if (options.purpose === "audio")
-    return {
-      kind: "stream" as const,
-      stream: media(audioUrls[0]),
-      mimeType: "audio/mp4",
-      expiresAt: expiresAtFromUrl(audioUrls[0]),
-    };
+  if (options.purpose === "audio") {
+    for (const [index, url] of [...new Set(audioUrls)].entries()) {
+      const candidate = `audio-${audio.id}-${index}`;
+      if (!accepts(candidate)) continue;
+      return {
+        kind: "stream" as const,
+        candidate,
+        stream: media(url),
+        mimeType: "audio/mp4",
+        expiresAt: expiresAtFromUrl(url),
+      };
+    }
+    throw new Error("无法获取可用音轨");
+  }
   const codecs = options.dashCodecs;
   const rank = (v: DashTrack) => codecs.indexOf(v.codecs?.split(".")[0] ?? "");
   for (const track of dash.video

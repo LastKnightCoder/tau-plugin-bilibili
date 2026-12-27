@@ -1,6 +1,6 @@
 # Bilibili
 
-Requires Tau desktop 0.78.0 or mobile 0.13.0 or later.
+Requires Tau desktop 0.79.0 or mobile 0.13.0 or later.
 
 Add courses and lectures from Bilibili to Tau so you can take notes while watching. Stream compatible formats directly. When subtitles are available, you can read along and clip lines straight into your notes.
 
